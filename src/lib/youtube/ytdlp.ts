@@ -112,10 +112,26 @@ export async function getYtVideoInfo(url: string): Promise<YtVideoMetadata> {
   };
 }
 
+const YOUTUBE_STREAM_HEADERS = {
+  'User-Agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+  'Origin': 'https://www.youtube.com',
+  'Referer': 'https://www.youtube.com/',
+  'Accept': '*/*',
+  'Accept-Language': 'en-US,en;q=0.9',
+  'Sec-Fetch-Mode': 'navigate',
+};
+
+export interface ResolvedAudioStream {
+  response: Response;
+  mimeType: string;
+  contentLength: number;
+}
+
 /**
- * Resolves direct audio stream URL with in-memory caching and 7-client fallback chain
+ * Resolves direct audio stream URL with in-memory caching and resilient multi-client fallback chain
  */
-export async function getDirectAudioStream(url: string): Promise<Response> {
+export async function getDirectAudioStream(url: string): Promise<ResolvedAudioStream> {
   const videoId = extractVideoId(url);
   if (!videoId) {
     throw new Error('Invalid YouTube video URL or ID.');
@@ -126,13 +142,14 @@ export async function getDirectAudioStream(url: string): Promise<Response> {
   if (cached && cached.expiresAt > Date.now()) {
     try {
       const cachedRes = await fetch(cached.url, {
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        },
+        headers: YOUTUBE_STREAM_HEADERS,
       });
       if (cachedRes.ok && cachedRes.body) {
-        return cachedRes;
+        return {
+          response: cachedRes,
+          mimeType: 'audio/mp4',
+          contentLength: 0,
+        };
       }
     } catch {
       streamCache.delete(videoId);
@@ -140,98 +157,100 @@ export async function getDirectAudioStream(url: string): Promise<Response> {
   }
 
   const yt = await getInnertube();
-  let directUrl: string | null = null;
+  let resolvedUrl: string | null = null;
+  let resolvedMime = 'audio/mp4';
+  let resolvedLength = 0;
   let lastError: Error | null = null;
 
-  // Multi-client priority chain
-  const clientResolvers: Array<() => Promise<string | null>> = [
-    // 1. YouTube Music Client
-    async () => {
-      const musicInfo = await yt.music.getInfo(videoId);
-      const format = musicInfo.chooseFormat({ type: 'audio', quality: 'best' });
-      return format ? await format.decipher(yt.session.player) : null;
-    },
-    // 2. Mobile Web Client
-    async () => {
-      const info = await yt.getInfo(videoId, { client: 'MWEB' });
-      const format = info.chooseFormat({ type: 'audio', quality: 'best' });
-      return format ? await format.decipher(yt.session.player) : null;
-    },
-    // 3. VisionOS Client
-    async () => {
-      const info = await yt.getInfo(videoId, { client: 'VISIONOS' });
-      const format = info.chooseFormat({ type: 'audio', quality: 'best' });
-      return format ? await format.decipher(yt.session.player) : null;
-    },
-    // 4. TV Simply Client
-    async () => {
-      const info = await yt.getInfo(videoId, { client: 'TV_SIMPLY' });
-      const format = info.chooseFormat({ type: 'audio', quality: 'best' });
-      return format ? await format.decipher(yt.session.player) : null;
-    },
-    // 5. Android Client
-    async () => {
-      const info = await yt.getInfo(videoId, { client: 'ANDROID' });
-      const format = info.chooseFormat({ type: 'audio', quality: 'best' });
-      return format ? await format.decipher(yt.session.player) : null;
-    },
-    // 6. iOS Client
-    async () => {
-      const info = await yt.getInfo(videoId, { client: 'IOS' });
-      const format = info.chooseFormat({ type: 'audio', quality: 'best' });
-      return format ? await format.decipher(yt.session.player) : null;
-    },
-    // 7. TV Client
-    async () => {
-      const info = await yt.getInfo(videoId, { client: 'TV' });
-      const format = info.chooseFormat({ type: 'audio', quality: 'best' });
-      return format ? await format.decipher(yt.session.player) : null;
-    },
+  // Multi-client priority: MWEB -> YTMUSIC -> ANDROID -> IOS -> VISIONOS
+  const clients: Array<'MWEB' | 'YTMUSIC' | 'ANDROID' | 'IOS' | 'VISIONOS'> = [
+    'MWEB',
+    'YTMUSIC',
+    'ANDROID',
+    'IOS',
+    'VISIONOS',
   ];
 
-  for (const resolver of clientResolvers) {
+  for (const client of clients) {
     try {
-      const resolved = await resolver();
-      if (resolved && typeof resolved === 'string' && resolved.startsWith('http')) {
-        directUrl = resolved;
-        break;
+      const info = await yt.getInfo(videoId, { client });
+      const adaptive = (info.streaming_data?.adaptive_formats || []).filter(
+        (f) => f.has_audio && (f.url || f.signature_cipher || f.cipher)
+      );
+      const progressive = (info.streaming_data?.formats || []).filter(
+        (f) => f.has_audio && (f.url || f.signature_cipher || f.cipher)
+      );
+
+      // Standalone audio formats first (by bitrate), then progressive containers
+      adaptive.sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+      progressive.sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+
+      const candidateFormats = [...adaptive, ...progressive];
+
+      for (const format of candidateFormats) {
+        try {
+          const deciphered = await format.decipher(yt.session.player);
+          if (deciphered && deciphered.startsWith('http')) {
+            const testRes = await fetch(deciphered, {
+              headers: YOUTUBE_STREAM_HEADERS,
+            });
+            if (testRes.ok && (testRes.status === 200 || testRes.status === 206)) {
+              resolvedUrl = deciphered;
+              resolvedMime = format.mime_type?.split(';')[0] || 'audio/mp4';
+              resolvedLength = format.content_length || 0;
+              break;
+            }
+          }
+        } catch (decipherErr) {
+          lastError = decipherErr instanceof Error ? decipherErr : new Error(String(decipherErr));
+        }
       }
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
+
+      if (resolvedUrl) break;
+    } catch (clientErr) {
+      lastError = clientErr instanceof Error ? clientErr : new Error(String(clientErr));
     }
   }
 
-  if (!directUrl) {
+  if (!resolvedUrl) {
     throw new Error(
-      `YouTube audio format is restricted for this video (${lastError?.message || 'Region/DRM restriction'}). Try another YouTube track, select a Demo Track, or upload a local file.`
+      `YouTube audio stream is restricted for this track (${lastError?.message || 'DRM or Region restriction'}). Please try another YouTube URL, select a Demo Track, or upload a local file.`
     );
   }
 
   // Cache resolved URL for 2 hours
   streamCache.set(videoId, {
-    url: directUrl,
+    url: resolvedUrl,
     expiresAt: Date.now() + 7200 * 1000,
   });
 
-  const audioRes = await fetch(directUrl, {
-    headers: {
-      'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-    },
+  const audioRes = await fetch(resolvedUrl, {
+    headers: YOUTUBE_STREAM_HEADERS,
   });
 
   if (!audioRes.ok || !audioRes.body) {
     throw new Error(`Google Video stream returned status ${audioRes.status}`);
   }
 
-  return audioRes;
+  return {
+    response: audioRes,
+    mimeType: resolvedMime,
+    contentLength: resolvedLength,
+  };
 }
 
-export async function getYtAudioStream(url: string): Promise<{ stream: Readable }> {
-  const res = await getDirectAudioStream(url);
-  if (!res.body) {
+export async function getYtAudioStream(url: string): Promise<{
+  webStream: ReadableStream<Uint8Array>;
+  mimeType: string;
+  contentLength: number;
+}> {
+  const { response, mimeType, contentLength } = await getDirectAudioStream(url);
+  if (!response.body) {
     throw new Error('Received empty audio stream body.');
   }
-  const nodeStream = Readable.fromWeb(res.body as import('stream/web').ReadableStream);
-  return { stream: nodeStream };
+  return {
+    webStream: response.body as unknown as ReadableStream<Uint8Array>,
+    mimeType,
+    contentLength,
+  };
 }

@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractVideoId, getYtAudioStream } from '@/lib/youtube/ytdlp';
-import { Readable } from 'stream';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -26,19 +25,20 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const { stream } = await getYtAudioStream(url);
-
-    // Convert Node Readable to Web ReadableStream
-    const webStream = Readable.toWeb(stream) as ReadableStream<Uint8Array>;
+    const { webStream, mimeType, contentLength } = await getYtAudioStream(url);
 
     const headers = new Headers();
-    headers.set('Content-Type', 'audio/mp4');
+    headers.set('Content-Type', mimeType || 'audio/mp4');
     headers.set('Accept-Ranges', 'bytes');
+    if (contentLength > 0) {
+      headers.set('Content-Length', String(contentLength));
+    }
     headers.set('Access-Control-Allow-Origin', '*');
     headers.set('Cache-Control', 'public, max-age=3600');
+    const ext = mimeType.includes('webm') || mimeType.includes('opus') ? 'webm' : 'mp4';
     headers.set(
       'Content-Disposition',
-      `inline; filename="youtube_${videoId || 'audio'}.mp4"`
+      `inline; filename="youtube_${videoId || 'audio'}.${ext}"`
     );
 
     return new NextResponse(webStream, {

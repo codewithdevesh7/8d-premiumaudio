@@ -336,17 +336,45 @@ export default function HomePage() {
         throw new Error('Received non-audio response from streaming server');
       }
 
-      setStatusLine('Buffering & decoding spatial audio graph...');
-      const blob = await response.blob();
+      const contentLengthHeader = response.headers.get('content-length');
+      const totalExpectedBytes = contentLengthHeader ? parseInt(contentLengthHeader, 10) : 0;
 
-      if (blob.size < 1000) {
-        throw new Error('Downloaded stream is too small or incomplete');
+      // Progressive stream buffer with real-time UI indicator
+      setStatusLine('Streaming audio chunks from YouTube CDN...');
+      const chunks: BlobPart[] = [];
+      let receivedBytes = 0;
+
+      if (response.body) {
+        const reader = response.body.getReader();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            chunks.push(value as unknown as BlobPart);
+            receivedBytes += value.length;
+            const mbRead = (receivedBytes / (1024 * 1024)).toFixed(1);
+            if (totalExpectedBytes > 0) {
+              const mbTotal = (totalExpectedBytes / (1024 * 1024)).toFixed(1);
+              setStatusLine(`Buffering audio stream: ${mbRead}MB / ${mbTotal}MB...`);
+            } else {
+              setStatusLine(`Buffering audio stream: ${mbRead}MB loaded...`);
+            }
+          }
+        }
       }
 
+      const blob = new Blob(chunks, { type: contentType || 'audio/mp4' });
+
+      if (blob.size < 5000) {
+        throw new Error('Downloaded stream is incomplete or empty');
+      }
+
+      const ext = contentType.includes('webm') || contentType.includes('opus') ? 'webm' : 'mp4';
       setRawFileBlob(blob);
-      setFileName(`${resolvedTitle}.webm`);
+      setFileName(`${resolvedTitle}.${ext}`);
       setFileSize(blob.size);
 
+      setStatusLine('Synthesizing 8D spatial audio matrix...');
       const engine = getEngine();
       const arrBuffer = await blob.arrayBuffer();
       const decoded = await engine.decodeAudio(arrBuffer);
