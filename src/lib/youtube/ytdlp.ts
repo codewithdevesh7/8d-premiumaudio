@@ -106,7 +106,7 @@ export async function getYtVideoInfo(url: string): Promise<YtVideoMetadata> {
 }
 
 /**
- * Pure JavaScript YouTube audio stream resolver using InnerTube VM decipher engine
+ * Pure JavaScript YouTube audio stream resolver using multi-client InnerTube VM decipher engine
  */
 export async function getDirectAudioStream(url: string): Promise<Response> {
   const videoId = extractVideoId(url);
@@ -118,50 +118,52 @@ export async function getDirectAudioStream(url: string): Promise<Response> {
   let directUrl: string | null = null;
   let lastError: Error | null = null;
 
-  // Tier 1: YouTube Music Client (Highest reliability for audio streams)
-  try {
-    const musicInfo = await yt.music.getInfo(videoId);
-    const format = musicInfo.chooseFormat({ type: 'audio', quality: 'best' });
-    if (format) {
-      directUrl = await format.decipher(yt.session.player);
-    }
-  } catch (err) {
-    lastError = err instanceof Error ? err : new Error(String(err));
-  }
-
-  // Tier 2: Android Client
-  if (!directUrl) {
-    try {
+  // Multi-client priority chain for maximum stream resolution rate
+  const clientResolvers: Array<() => Promise<string | null>> = [
+    // 1. YouTube Music Client
+    async () => {
+      const musicInfo = await yt.music.getInfo(videoId);
+      const format = musicInfo.chooseFormat({ type: 'audio', quality: 'best' });
+      return format ? await format.decipher(yt.session.player) : null;
+    },
+    // 2. Mobile Web Client (High success rate on general videos)
+    async () => {
+      const info = await yt.getInfo(videoId, { client: 'MWEB' });
+      const format = info.chooseFormat({ type: 'audio', quality: 'best' });
+      return format ? await format.decipher(yt.session.player) : null;
+    },
+    // 3. VisionOS Client
+    async () => {
+      const info = await yt.getInfo(videoId, { client: 'VISIONOS' });
+      const format = info.chooseFormat({ type: 'audio', quality: 'best' });
+      return format ? await format.decipher(yt.session.player) : null;
+    },
+    // 4. TV Simply Client
+    async () => {
+      const info = await yt.getInfo(videoId, { client: 'TV_SIMPLY' });
+      const format = info.chooseFormat({ type: 'audio', quality: 'best' });
+      return format ? await format.decipher(yt.session.player) : null;
+    },
+    // 5. Android Client
+    async () => {
       const info = await yt.getInfo(videoId, { client: 'ANDROID' });
       const format = info.chooseFormat({ type: 'audio', quality: 'best' });
-      if (format) {
-        directUrl = await format.decipher(yt.session.player);
-      }
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
-    }
-  }
-
-  // Tier 3: iOS Client
-  if (!directUrl) {
-    try {
+      return format ? await format.decipher(yt.session.player) : null;
+    },
+    // 6. iOS Client
+    async () => {
       const info = await yt.getInfo(videoId, { client: 'IOS' });
       const format = info.chooseFormat({ type: 'audio', quality: 'best' });
-      if (format) {
-        directUrl = await format.decipher(yt.session.player);
-      }
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
-    }
-  }
+      return format ? await format.decipher(yt.session.player) : null;
+    },
+  ];
 
-  // Tier 4: Web Embedded Client
-  if (!directUrl) {
+  for (const resolver of clientResolvers) {
     try {
-      const info = await yt.getInfo(videoId, { client: 'WEB_EMBEDDED' });
-      const format = info.chooseFormat({ type: 'audio', quality: 'best' });
-      if (format) {
-        directUrl = await format.decipher(yt.session.player);
+      const resolved = await resolver();
+      if (resolved && typeof resolved === 'string' && resolved.startsWith('http')) {
+        directUrl = resolved;
+        break;
       }
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
@@ -170,7 +172,7 @@ export async function getDirectAudioStream(url: string): Promise<Response> {
 
   if (!directUrl) {
     throw new Error(
-      `YouTube audio format is restricted or unavailable for this video (${lastError?.message || 'Cipher unavailable'}). Please try another track or upload a local file.`
+      `YouTube audio format is restricted for this video (${lastError?.message || 'Region/DRM restriction'}). Try another YouTube track, select a Demo Track, or upload a local file.`
     );
   }
 

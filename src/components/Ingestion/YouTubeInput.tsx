@@ -36,10 +36,12 @@ export function YouTubeInput({ onFetchStream, isLoading }: YouTubeInputProps) {
   };
 
   const sampleTracks = [
-    { title: '⚡ Techno Bass Odyssey', url: '/audio/sample-techno.mp3' },
-    { title: '🌌 Ambient Chill Universe', url: '/audio/sample-ambient.mp3' },
-    { title: '🔥 Electro Wave Beats', url: '/audio/sample-electronic.ogg' },
+    { title: '⚡ Techno Bass Odyssey (Demo)', url: '/audio/sample-techno.mp3' },
+    { title: '🌌 Ambient Chill (Demo)', url: '/audio/sample-ambient.mp3' },
+    { title: '🔥 Electro Beats (Demo)', url: '/audio/sample-electronic.ogg' },
     { title: '🎵 Never Gonna Give You Up', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' },
+    { title: '🚀 Sky High (Elektronomia)', url: 'https://www.youtube.com/watch?v=TW9d8vYrVFQ' },
+    { title: '🎧 Back From The Dead (Desmeon)', url: 'https://www.youtube.com/watch?v=kJQP7kiw5Fk' },
   ];
 
   return (
