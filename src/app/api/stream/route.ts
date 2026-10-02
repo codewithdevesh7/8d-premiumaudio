@@ -4,6 +4,7 @@ import { Readable } from 'stream';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
+export const maxDuration = 60; // Allow sufficient time for stream extraction
 
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
@@ -25,7 +26,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const { stream, child } = getYtAudioStream(url);
+    const { stream, child } = await getYtAudioStream(url);
 
     // Track stream errors and cleanup
     let hasSentHeaders = false;
@@ -49,9 +50,7 @@ export async function GET(request: NextRequest) {
         if (!child.killed) {
           child.kill('SIGTERM');
         }
-      } catch {
-        // Process might already be closed
-      }
+      } catch {}
     });
 
     child.on('error', (err) => {
