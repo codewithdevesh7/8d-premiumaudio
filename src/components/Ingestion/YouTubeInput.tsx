@@ -36,10 +36,10 @@ export function YouTubeInput({ onFetchStream, isLoading }: YouTubeInputProps) {
   };
 
   const sampleTracks = [
-    { title: 'Fade (Alan Walker)', url: 'https://www.youtube.com/watch?v=bM7SZ5SBzyY' },
-    { title: 'Sky High (Elektronomia)', url: 'https://www.youtube.com/watch?v=TW9d8vYrVFQ' },
-    { title: 'Candyland (Tobu)', url: 'https://www.youtube.com/watch?v=IIrCDAV3EgI' },
-    { title: 'Never Gonna Give You Up', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' },
+    { title: '⚡ Techno Bass Odyssey', url: '/audio/sample-techno.mp3' },
+    { title: '🌌 Ambient Chill Universe', url: '/audio/sample-ambient.mp3' },
+    { title: '🔥 Electro Wave Beats', url: '/audio/sample-electronic.ogg' },
+    { title: '🎵 Never Gonna Give You Up', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' },
   ];
 
   return (

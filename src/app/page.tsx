@@ -247,11 +247,56 @@ export default function HomePage() {
     }
   };
 
-  // YouTube Fetch Handler
+  // YouTube & Demo Track Fetch Handler
   const handleFetchYouTube = async (url: string) => {
     try {
       stopAudio();
       setIsFetchingYt(true);
+
+      // Check if it's a bundled demo track
+      if (url.startsWith('/audio/') || url.startsWith('/')) {
+        let sampleName = 'Demo Audio Track';
+        let sampleAuthor = '8D Studio Demo';
+
+        if (url.includes('techno')) {
+          sampleName = '⚡ Techno Bass Odyssey';
+          sampleAuthor = 'Electro Lab';
+        } else if (url.includes('ambient')) {
+          sampleName = '🌌 Ambient Chill Universe';
+          sampleAuthor = 'Cosmic Audio';
+        } else if (url.includes('electronic')) {
+          sampleName = '🔥 Electro Wave Beats';
+          sampleAuthor = 'Synth Wave';
+        }
+
+        setStatusLine(`Loading "${sampleName}"...`);
+        setTrackTitle(sampleName);
+        setTrackStatus(`Demo Track // Buffering audio...`);
+
+        const response = await fetch(url);
+        if (!response.ok) throw new Error('Could not load sample track');
+
+        const blob = await response.blob();
+        setRawFileBlob(blob);
+        setFileName(`${sampleName}.mp3`);
+        setFileSize(blob.size);
+
+        const engine = getEngine();
+        const arrBuffer = await blob.arrayBuffer();
+        const decoded = await engine.decodeAudio(arrBuffer);
+
+        setAudioBuffer(decoded);
+        setDuration(decoded.duration);
+        setCurrentTime(0);
+        pauseTimeRef.current = 0;
+        setTrackTitle(sampleName);
+        setTrackStatus(`${sampleAuthor} // Ready for 8D Spatialization`);
+        setStatusLine(
+          `Ready! "${sampleName}" (${Math.round(decoded.duration)}s) • Choose an 8D Preset or Start Playback`
+        );
+        return;
+      }
+
       setStatusLine('Connecting to YouTube & extracting audio stream...');
 
       // 1. Fetch metadata in parallel
@@ -277,7 +322,7 @@ export default function HomePage() {
       const response = await fetch(`/api/stream?url=${encodeURIComponent(url)}`);
 
       if (!response.ok) {
-        let errMsg = 'Audio stream could not be loaded';
+        let errMsg = 'YouTube audio extraction failed on serverless';
         try {
           const errJson = await response.json();
           if (errJson.error) errMsg = errJson.error;
@@ -293,7 +338,7 @@ export default function HomePage() {
 
       setStatusLine('Buffering & decoding spatial audio graph...');
       const blob = await response.blob();
-      
+
       if (blob.size < 1000) {
         throw new Error('Downloaded stream is too small or incomplete');
       }
@@ -318,7 +363,7 @@ export default function HomePage() {
     } catch (err: unknown) {
       console.error('YouTube fetch error:', err);
       const msg = err instanceof Error ? err.message : 'Stream could not be loaded';
-      setStatusLine(`Stream Error: ${msg}. Please try a sample track.`);
+      setStatusLine(`Stream Error: ${msg}. Try a sample track or upload a local file.`);
       setTrackStatus('Stream Error // Ready for retry');
     } finally {
       setIsFetchingYt(false);

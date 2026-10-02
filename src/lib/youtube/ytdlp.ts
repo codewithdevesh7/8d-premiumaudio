@@ -199,20 +199,73 @@ export async function getYtAudioStream(url: string): Promise<{ stream: Readable;
   const normalizedUrl = videoId ? `https://www.youtube.com/watch?v=${videoId}` : url;
   const binPath = await getOrInstallBinary();
 
-  // Stream best audio quality directly to stdout in WebM/Opus or AAC/M4A format
-  const proc = spawn(
-    /*turbopackIgnore: true*/ binPath,
-    [
-      normalizedUrl,
-      '-f',
-      'ba/b',
-      '-o',
-      '-',
-      '--no-warnings',
-      '--no-playlist',
-    ],
-    { stdio: ['ignore', 'pipe', 'pipe'] }
-  );
+  return new Promise((resolve, reject) => {
+    // Stream best audio quality directly to stdout in WebM/Opus or AAC/M4A format
+    const proc = spawn(
+      /*turbopackIgnore: true*/ binPath,
+      [
+        normalizedUrl,
+        '-f',
+        'ba/b',
+        '-o',
+        '-',
+        '--no-warnings',
+        '--no-playlist',
+      ],
+      { stdio: ['ignore', 'pipe', 'pipe'] }
+    );
 
-  return { stream: proc.stdout, child: proc };
+    let firstChunk: Buffer | null = null;
+    let stderrOutput = '';
+    let hasResolved = false;
+
+    const onData = (chunk: Buffer) => {
+      if (hasResolved) return;
+      hasResolved = true;
+      firstChunk = chunk;
+      proc.stdout.removeListener('data', onData);
+      proc.stdout.pause();
+
+      const combinedStream = new Readable({
+        read() {
+          if (firstChunk) {
+            this.push(firstChunk);
+            firstChunk = null;
+            proc.stdout.resume();
+          }
+        },
+      });
+
+      proc.stdout.on('data', (c) => combinedStream.push(c));
+      proc.stdout.on('end', () => combinedStream.push(null));
+      proc.stdout.on('error', (e) => combinedStream.destroy(e));
+
+      resolve({ stream: combinedStream, child: proc });
+    };
+
+    proc.stdout.once('data', onData);
+
+    proc.stderr.on('data', (d) => {
+      stderrOutput += d.toString();
+    });
+
+    proc.on('close', (code) => {
+      if (!hasResolved) {
+        hasResolved = true;
+        reject(
+          new Error(
+            stderrOutput.trim() ||
+              `Stream extraction process exited with code ${code} without emitting audio data.`
+          )
+        );
+      }
+    });
+
+    proc.on('error', (err) => {
+      if (!hasResolved) {
+        hasResolved = true;
+        reject(err);
+      }
+    });
+  });
 }
