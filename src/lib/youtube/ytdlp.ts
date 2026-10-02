@@ -1,8 +1,3 @@
-import { spawn, ChildProcess } from 'child_process';
-import path from 'path';
-import fs from 'fs';
-import os from 'os';
-import https from 'https';
 import { Readable } from 'stream';
 import { Innertube, Platform } from 'youtubei.js';
 import vm from 'node:vm';
@@ -61,9 +56,8 @@ export function extractVideoId(url: string): string | null {
 
 export async function getYtVideoInfo(url: string): Promise<YtVideoMetadata> {
   const videoId = extractVideoId(url) || '';
-  const normalizedUrl = videoId ? `https://www.youtube.com/watch?v=${videoId}` : url;
 
-  // 1. Try Fast oEmbed
+  // 1. Fast oEmbed for instantaneous metadata
   if (videoId) {
     try {
       const oembedRes = await fetch(
@@ -83,7 +77,7 @@ export async function getYtVideoInfo(url: string): Promise<YtVideoMetadata> {
     } catch {}
   }
 
-  // 2. Try Innertube
+  // 2. Innertube Basic Info
   try {
     const yt = await getInnertube();
     if (videoId) {
@@ -111,115 +105,31 @@ export async function getYtVideoInfo(url: string): Promise<YtVideoMetadata> {
   };
 }
 
-let binaryPromise: Promise<string> | null = null;
-
-function downloadBinary(url: string, dest: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    https.get(url, { headers: { 'User-Agent': 'Mozilla/5.0' } }, (res) => {
-      if (
-        res.statusCode === 301 ||
-        res.statusCode === 302 ||
-        res.statusCode === 307 ||
-        res.statusCode === 308
-      ) {
-        if (!res.headers.location) {
-          return reject(new Error('Redirect location header missing'));
-        }
-        return downloadBinary(res.headers.location, dest).then(resolve).catch(reject);
-      }
-
-      if (res.statusCode !== 200) {
-        return reject(new Error(`Download failed with status ${res.statusCode}`));
-      }
-
-      const fileStream = fs.createWriteStream(dest);
-      res.pipe(fileStream);
-
-      fileStream.on('finish', () => {
-        fileStream.close();
-        try {
-          if (process.platform !== 'win32') {
-            fs.chmodSync(dest, 0o755);
-          }
-        } catch {}
-        resolve();
-      });
-
-      fileStream.on('error', (err) => {
-        fs.unlink(dest, () => {});
-        reject(err);
-      });
-    }).on('error', reject);
-  });
-}
-
-export async function getOrInstallBinary(): Promise<string> {
-  if (binaryPromise) {
-    return binaryPromise;
-  }
-
-  binaryPromise = (async () => {
-    const isWin = process.platform === 'win32';
-    const isMac = process.platform === 'darwin';
-    const binName = isWin ? 'yt-dlp.exe' : 'yt-dlp';
-
-    const localBin = path.join(process.cwd(), 'bin', binName);
-    if (fs.existsSync(localBin)) {
-      try {
-        if (!isWin) {
-          const tmpBin = path.join(os.tmpdir(), binName);
-          if (!fs.existsSync(tmpBin) || fs.statSync(tmpBin).size < 1000000) {
-            fs.copyFileSync(localBin, tmpBin);
-            fs.chmodSync(tmpBin, 0o755);
-          }
-          return tmpBin;
-        }
-        return localBin;
-      } catch {}
-    }
-
-    const tmpBin = path.join(os.tmpdir(), binName);
-    if (fs.existsSync(tmpBin) && fs.statSync(tmpBin).size > 1000000) {
-      try {
-        if (!isWin) fs.chmodSync(tmpBin, 0o755);
-        return tmpBin;
-      } catch {}
-    }
-
-    let releaseName = 'yt-dlp';
-    if (isWin) releaseName = 'yt-dlp.exe';
-    else if (isMac) releaseName = 'yt-dlp_macos';
-
-    const downloadUrl = `https://github.com/yt-dlp/yt-dlp/releases/latest/download/${releaseName}`;
-    await downloadBinary(downloadUrl, tmpBin);
-    return tmpBin;
-  })();
-
-  return binaryPromise;
-}
-
 /**
- * Pure JavaScript YouTube audio stream resolver using InnerTube decipher engine
+ * Pure JavaScript YouTube audio stream resolver using InnerTube VM decipher engine
  */
 export async function getDirectAudioStream(url: string): Promise<Response> {
   const videoId = extractVideoId(url);
   if (!videoId) {
-    throw new Error('Invalid YouTube video ID');
+    throw new Error('Invalid YouTube video URL or ID.');
   }
 
   const yt = await getInnertube();
   let directUrl: string | null = null;
+  let lastError: Error | null = null;
 
-  // 1. Try YouTube Music client
+  // Tier 1: YouTube Music Client (Highest reliability for audio streams)
   try {
     const musicInfo = await yt.music.getInfo(videoId);
     const format = musicInfo.chooseFormat({ type: 'audio', quality: 'best' });
     if (format) {
       directUrl = await format.decipher(yt.session.player);
     }
-  } catch {}
+  } catch (err) {
+    lastError = err instanceof Error ? err : new Error(String(err));
+  }
 
-  // 2. Try Standard client fallback
+  // Tier 2: Android Client
   if (!directUrl) {
     try {
       const info = await yt.getInfo(videoId, { client: 'ANDROID' });
@@ -227,10 +137,25 @@ export async function getDirectAudioStream(url: string): Promise<Response> {
       if (format) {
         directUrl = await format.decipher(yt.session.player);
       }
-    } catch {}
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+    }
   }
 
-  // 3. Try Web Embedded
+  // Tier 3: iOS Client
+  if (!directUrl) {
+    try {
+      const info = await yt.getInfo(videoId, { client: 'IOS' });
+      const format = info.chooseFormat({ type: 'audio', quality: 'best' });
+      if (format) {
+        directUrl = await format.decipher(yt.session.player);
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+    }
+  }
+
+  // Tier 4: Web Embedded Client
   if (!directUrl) {
     try {
       const info = await yt.getInfo(videoId, { client: 'WEB_EMBEDDED' });
@@ -238,11 +163,15 @@ export async function getDirectAudioStream(url: string): Promise<Response> {
       if (format) {
         directUrl = await format.decipher(yt.session.player);
       }
-    } catch {}
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+    }
   }
 
   if (!directUrl) {
-    throw new Error('Could not resolve direct YouTube audio stream URL');
+    throw new Error(
+      `YouTube audio format is restricted or unavailable for this video (${lastError?.message || 'Cipher unavailable'}). Please try another track or upload a local file.`
+    );
   }
 
   const audioRes = await fetch(directUrl, {
@@ -253,99 +182,17 @@ export async function getDirectAudioStream(url: string): Promise<Response> {
   });
 
   if (!audioRes.ok || !audioRes.body) {
-    throw new Error(`Google Video audio fetch failed with status ${audioRes.status}`);
+    throw new Error(`Google Video stream returned status ${audioRes.status}`);
   }
 
   return audioRes;
 }
 
-/**
- * Fallback CLI-based audio streaming via yt-dlp
- */
-export async function getYtAudioStream(url: string): Promise<{ stream: Readable; child?: ChildProcess }> {
-  const videoId = extractVideoId(url);
-  const normalizedUrl = videoId ? `https://www.youtube.com/watch?v=${videoId}` : url;
-
-  // 1. Attempt Pure JS Innertube stream first
-  try {
-    const res = await getDirectAudioStream(url);
-    if (res.body) {
-      const nodeStream = Readable.fromWeb(res.body as import('stream/web').ReadableStream);
-      return { stream: nodeStream };
-    }
-  } catch (err) {
-    console.warn('Direct JS stream failed, attempting yt-dlp binary fallback:', err);
+export async function getYtAudioStream(url: string): Promise<{ stream: Readable }> {
+  const res = await getDirectAudioStream(url);
+  if (!res.body) {
+    throw new Error('Received empty audio stream body.');
   }
-
-  // 2. Attempt yt-dlp binary
-  const binPath = await getOrInstallBinary();
-
-  return new Promise((resolve, reject) => {
-    const proc = spawn(
-      /*turbopackIgnore: true*/ binPath,
-      [
-        normalizedUrl,
-        '-f',
-        'ba/b',
-        '-o',
-        '-',
-        '--no-warnings',
-        '--no-playlist',
-      ],
-      { stdio: ['ignore', 'pipe', 'pipe'] }
-    );
-
-    let firstChunk: Buffer | null = null;
-    let stderrOutput = '';
-    let hasResolved = false;
-
-    const onData = (chunk: Buffer) => {
-      if (hasResolved) return;
-      hasResolved = true;
-      firstChunk = chunk;
-      proc.stdout.removeListener('data', onData);
-      proc.stdout.pause();
-
-      const combinedStream = new Readable({
-        read() {
-          if (firstChunk) {
-            this.push(firstChunk);
-            firstChunk = null;
-            proc.stdout.resume();
-          }
-        },
-      });
-
-      proc.stdout.on('data', (c) => combinedStream.push(c));
-      proc.stdout.on('end', () => combinedStream.push(null));
-      proc.stdout.on('error', (e) => combinedStream.destroy(e));
-
-      resolve({ stream: combinedStream, child: proc });
-    };
-
-    proc.stdout.once('data', onData);
-
-    proc.stderr.on('data', (d) => {
-      stderrOutput += d.toString();
-    });
-
-    proc.on('close', (code) => {
-      if (!hasResolved) {
-        hasResolved = true;
-        reject(
-          new Error(
-            stderrOutput.trim() ||
-              `Stream extraction process exited with code ${code} without emitting audio data.`
-          )
-        );
-      }
-    });
-
-    proc.on('error', (err) => {
-      if (!hasResolved) {
-        hasResolved = true;
-        reject(err);
-      }
-    });
-  });
+  const nodeStream = Readable.fromWeb(res.body as import('stream/web').ReadableStream);
+  return { stream: nodeStream };
 }

@@ -26,52 +26,27 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const { stream, child } = await getYtAudioStream(url);
-
-    // Track stream errors and cleanup
-    let hasSentHeaders = false;
+    const { stream } = await getYtAudioStream(url);
 
     // Convert Node Readable to Web ReadableStream
     const webStream = Readable.toWeb(stream) as ReadableStream<Uint8Array>;
 
     const headers = new Headers();
-    headers.set('Content-Type', 'audio/webm');
+    headers.set('Content-Type', 'audio/mp4');
     headers.set('Accept-Ranges', 'bytes');
     headers.set('Access-Control-Allow-Origin', '*');
     headers.set('Cache-Control', 'public, max-age=3600');
     headers.set(
       'Content-Disposition',
-      `inline; filename="youtube_${videoId || 'audio'}.webm"`
+      `inline; filename="youtube_${videoId || 'audio'}.mp4"`
     );
-
-    // Handle client disconnect to avoid orphan child processes
-    request.signal.addEventListener('abort', () => {
-      try {
-        if (child && !child.killed) {
-          child.kill('SIGTERM');
-        }
-      } catch {}
-    });
-
-    if (child) {
-      child.on('error', (err) => {
-        console.error('yt-dlp child process stream error:', err);
-        if (!hasSentHeaders) {
-          try {
-            child.kill();
-          } catch {}
-        }
-      });
-    }
-
-    hasSentHeaders = true;
 
     return new NextResponse(webStream, {
       status: 200,
       headers,
     });
   } catch (err: unknown) {
-    console.error('Error starting audio stream with yt-dlp:', err);
+    console.error('Error in YouTube audio stream route:', err);
     const msg = err instanceof Error ? err.message : 'Unknown stream error';
     return NextResponse.json(
       {
