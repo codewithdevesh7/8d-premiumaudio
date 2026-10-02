@@ -4,6 +4,8 @@ import fs from 'fs';
 import os from 'os';
 import https from 'https';
 import { Readable } from 'stream';
+import { Innertube, Platform } from 'youtubei.js';
+import vm from 'node:vm';
 
 export interface YtVideoMetadata {
   title: string;
@@ -11,6 +13,102 @@ export interface YtVideoMetadata {
   duration: number;
   thumbnail: string;
   videoId: string;
+}
+
+// Initialize Custom VM Evaluator for YouTube deciphering
+let isPlatformLoaded = false;
+function ensurePlatformEvaluator() {
+  if (isPlatformLoaded) return;
+  Platform.load({
+    ...Platform.shim,
+    eval: (data: { output: string }, env: Record<string, unknown>) => {
+      const sandbox = {
+        atob: (a: string) => Buffer.from(a, 'base64').toString('binary'),
+        btoa: (b: string) => Buffer.from(b, 'binary').toString('base64'),
+        ...env,
+      };
+      const wrappedCode = '(function(){\n' + data.output + '\n})()';
+      return vm.runInNewContext(wrappedCode, sandbox);
+    },
+  });
+  isPlatformLoaded = true;
+}
+
+let innertubeInstance: Innertube | null = null;
+async function getInnertube(): Promise<Innertube> {
+  ensurePlatformEvaluator();
+  if (!innertubeInstance) {
+    innertubeInstance = await Innertube.create({
+      generate_session_locally: true,
+      retrieve_player: true,
+    });
+  }
+  return innertubeInstance;
+}
+
+export function extractVideoId(url: string): string | null {
+  const patterns = [
+    /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/|youtube\.com\/shorts\/)([^"&?\/\s]{11})/i,
+  ];
+  for (const pattern of patterns) {
+    const match = url.match(pattern);
+    if (match && match[1]) {
+      return match[1];
+    }
+  }
+  return null;
+}
+
+export async function getYtVideoInfo(url: string): Promise<YtVideoMetadata> {
+  const videoId = extractVideoId(url) || '';
+  const normalizedUrl = videoId ? `https://www.youtube.com/watch?v=${videoId}` : url;
+
+  // 1. Try Fast oEmbed
+  if (videoId) {
+    try {
+      const oembedRes = await fetch(
+        `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`,
+        { signal: AbortSignal.timeout(3000) }
+      );
+      if (oembedRes.ok) {
+        const data = await oembedRes.json();
+        return {
+          title: data.title || `YouTube Audio (${videoId})`,
+          author: data.author_name || 'YouTube Creator',
+          duration: 0,
+          thumbnail: data.thumbnail_url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+          videoId,
+        };
+      }
+    } catch {}
+  }
+
+  // 2. Try Innertube
+  try {
+    const yt = await getInnertube();
+    if (videoId) {
+      try {
+        const basicInfo = await yt.getBasicInfo(videoId);
+        return {
+          title: basicInfo.basic_info.title || `YouTube Audio (${videoId})`,
+          author: basicInfo.basic_info.author || 'YouTube Audio',
+          duration: basicInfo.basic_info.duration || 0,
+          thumbnail:
+            basicInfo.basic_info.thumbnail?.[0]?.url ||
+            `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+          videoId,
+        };
+      } catch {}
+    }
+  } catch {}
+
+  return {
+    title: videoId ? `YouTube Audio (${videoId})` : 'YouTube Audio Stream',
+    author: 'YouTube Audio',
+    duration: 0,
+    thumbnail: videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : '',
+    videoId,
+  };
 }
 
 let binaryPromise: Promise<string> | null = null;
@@ -65,13 +163,10 @@ export async function getOrInstallBinary(): Promise<string> {
     const isMac = process.platform === 'darwin';
     const binName = isWin ? 'yt-dlp.exe' : 'yt-dlp';
 
-    // 1. Check local bin folder in cwd
     const localBin = path.join(process.cwd(), 'bin', binName);
     if (fs.existsSync(localBin)) {
       try {
         if (!isWin) {
-          // In serverless environments like AWS Lambda / Vercel, /var/task is read-only.
-          // Copy binary to /tmp if needed to ensure execute permissions.
           const tmpBin = path.join(os.tmpdir(), binName);
           if (!fs.existsSync(tmpBin) || fs.statSync(tmpBin).size < 1000000) {
             fs.copyFileSync(localBin, tmpBin);
@@ -80,30 +175,22 @@ export async function getOrInstallBinary(): Promise<string> {
           return tmpBin;
         }
         return localBin;
-      } catch (e) {
-        console.warn('Could not use local bin directly, falling back to /tmp:', e);
-      }
+      } catch {}
     }
 
-    // 2. Check /tmp folder (serverless writable directory)
     const tmpBin = path.join(os.tmpdir(), binName);
     if (fs.existsSync(tmpBin) && fs.statSync(tmpBin).size > 1000000) {
       try {
-        if (!isWin) {
-          fs.chmodSync(tmpBin, 0o755);
-        }
+        if (!isWin) fs.chmodSync(tmpBin, 0o755);
         return tmpBin;
       } catch {}
     }
 
-    // 3. Download on demand to /tmp
     let releaseName = 'yt-dlp';
     if (isWin) releaseName = 'yt-dlp.exe';
     else if (isMac) releaseName = 'yt-dlp_macos';
 
     const downloadUrl = `https://github.com/yt-dlp/yt-dlp/releases/latest/download/${releaseName}`;
-    console.log(`Downloading runtime yt-dlp binary to ${tmpBin} from ${downloadUrl}...`);
-
     await downloadBinary(downloadUrl, tmpBin);
     return tmpBin;
   })();
@@ -111,96 +198,89 @@ export async function getOrInstallBinary(): Promise<string> {
   return binaryPromise;
 }
 
-export function extractVideoId(url: string): string | null {
-  const patterns = [
-    /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/|youtube\.com\/shorts\/)([^"&?\/\s]{11})/i,
-  ];
-  for (const pattern of patterns) {
-    const match = url.match(pattern);
-    if (match && match[1]) {
-      return match[1];
-    }
+/**
+ * Pure JavaScript YouTube audio stream resolver using InnerTube decipher engine
+ */
+export async function getDirectAudioStream(url: string): Promise<Response> {
+  const videoId = extractVideoId(url);
+  if (!videoId) {
+    throw new Error('Invalid YouTube video ID');
   }
-  return null;
-}
 
-export async function getYtVideoInfo(url: string): Promise<YtVideoMetadata> {
-  const videoId = extractVideoId(url) || '';
-  const normalizedUrl = videoId ? `https://www.youtube.com/watch?v=${videoId}` : url;
+  const yt = await getInnertube();
+  let directUrl: string | null = null;
 
+  // 1. Try YouTube Music client
   try {
-    const binPath = await getOrInstallBinary();
+    const musicInfo = await yt.music.getInfo(videoId);
+    const format = musicInfo.chooseFormat({ type: 'audio', quality: 'best' });
+    if (format) {
+      directUrl = await format.decipher(yt.session.player);
+    }
+  } catch {}
 
-    return new Promise((resolve) => {
-      const proc = spawn(
-        /*turbopackIgnore: true*/ binPath,
-        [
-          normalizedUrl,
-          '--dump-json',
-          '--no-warnings',
-          '--skip-download',
-          '--no-playlist',
-        ],
-        { stdio: ['ignore', 'pipe', 'pipe'] }
-      );
-
-      let stdoutData = '';
-
-      proc.stdout.on('data', (chunk) => {
-        stdoutData += chunk.toString();
-      });
-
-      proc.on('close', (code) => {
-        if (code === 0 && stdoutData.trim()) {
-          try {
-            const parsed = JSON.parse(stdoutData.trim());
-            return resolve({
-              title: parsed.title || (videoId ? `YouTube Audio (${videoId})` : 'YouTube Audio Stream'),
-              author: parsed.uploader || parsed.channel || 'YouTube Creator',
-              duration: typeof parsed.duration === 'number' ? parsed.duration : 0,
-              thumbnail: parsed.thumbnail || (videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : ''),
-              videoId: parsed.id || videoId,
-            });
-          } catch {}
-        }
-
-        resolve({
-          title: videoId ? `YouTube Audio (${videoId})` : 'YouTube Audio Stream',
-          author: 'YouTube Audio',
-          duration: 0,
-          thumbnail: videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : '',
-          videoId,
-        });
-      });
-
-      proc.on('error', () => {
-        resolve({
-          title: videoId ? `YouTube Audio (${videoId})` : 'YouTube Audio Stream',
-          author: 'YouTube Audio',
-          duration: 0,
-          thumbnail: videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : '',
-          videoId,
-        });
-      });
-    });
-  } catch {
-    return {
-      title: videoId ? `YouTube Audio (${videoId})` : 'YouTube Audio Stream',
-      author: 'YouTube Audio',
-      duration: 0,
-      thumbnail: videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : '',
-      videoId,
-    };
+  // 2. Try Standard client fallback
+  if (!directUrl) {
+    try {
+      const info = await yt.getInfo(videoId, { client: 'ANDROID' });
+      const format = info.chooseFormat({ type: 'audio', quality: 'best' });
+      if (format) {
+        directUrl = await format.decipher(yt.session.player);
+      }
+    } catch {}
   }
+
+  // 3. Try Web Embedded
+  if (!directUrl) {
+    try {
+      const info = await yt.getInfo(videoId, { client: 'WEB_EMBEDDED' });
+      const format = info.chooseFormat({ type: 'audio', quality: 'best' });
+      if (format) {
+        directUrl = await format.decipher(yt.session.player);
+      }
+    } catch {}
+  }
+
+  if (!directUrl) {
+    throw new Error('Could not resolve direct YouTube audio stream URL');
+  }
+
+  const audioRes = await fetch(directUrl, {
+    headers: {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    },
+  });
+
+  if (!audioRes.ok || !audioRes.body) {
+    throw new Error(`Google Video audio fetch failed with status ${audioRes.status}`);
+  }
+
+  return audioRes;
 }
 
-export async function getYtAudioStream(url: string): Promise<{ stream: Readable; child: ChildProcess }> {
+/**
+ * Fallback CLI-based audio streaming via yt-dlp
+ */
+export async function getYtAudioStream(url: string): Promise<{ stream: Readable; child?: ChildProcess }> {
   const videoId = extractVideoId(url);
   const normalizedUrl = videoId ? `https://www.youtube.com/watch?v=${videoId}` : url;
+
+  // 1. Attempt Pure JS Innertube stream first
+  try {
+    const res = await getDirectAudioStream(url);
+    if (res.body) {
+      const nodeStream = Readable.fromWeb(res.body as import('stream/web').ReadableStream);
+      return { stream: nodeStream };
+    }
+  } catch (err) {
+    console.warn('Direct JS stream failed, attempting yt-dlp binary fallback:', err);
+  }
+
+  // 2. Attempt yt-dlp binary
   const binPath = await getOrInstallBinary();
 
   return new Promise((resolve, reject) => {
-    // Stream best audio quality directly to stdout in WebM/Opus or AAC/M4A format
     const proc = spawn(
       /*turbopackIgnore: true*/ binPath,
       [

@@ -47,20 +47,22 @@ export async function GET(request: NextRequest) {
     // Handle client disconnect to avoid orphan child processes
     request.signal.addEventListener('abort', () => {
       try {
-        if (!child.killed) {
+        if (child && !child.killed) {
           child.kill('SIGTERM');
         }
       } catch {}
     });
 
-    child.on('error', (err) => {
-      console.error('yt-dlp child process stream error:', err);
-      if (!hasSentHeaders) {
-        try {
-          child.kill();
-        } catch {}
-      }
-    });
+    if (child) {
+      child.on('error', (err) => {
+        console.error('yt-dlp child process stream error:', err);
+        if (!hasSentHeaders) {
+          try {
+            child.kill();
+          } catch {}
+        }
+      });
+    }
 
     hasSentHeaders = true;
 
