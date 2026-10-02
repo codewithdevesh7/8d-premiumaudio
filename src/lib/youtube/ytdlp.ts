@@ -209,15 +209,20 @@ export async function getDirectAudioStream(url: string): Promise<ResolvedAudioSt
         try {
           const deciphered = await format.decipher(yt.session.player);
           if (deciphered && deciphered.startsWith('http')) {
-            const testRes = await fetch(deciphered, {
-              headers: YOUTUBE_STREAM_HEADERS,
-            });
-            if (testRes.ok && (testRes.status === 200 || testRes.status === 206)) {
-              resolvedUrl = deciphered;
-              resolvedMime = format.mime_type?.split(';')[0] || 'audio/mp4';
-              resolvedLength = format.content_length || 0;
-              break;
-            }
+            try {
+              const testRes = await fetch(deciphered, {
+                headers: { ...YOUTUBE_STREAM_HEADERS, Range: 'bytes=0-1024' },
+                signal: AbortSignal.timeout(3500),
+              });
+              if (testRes.ok && (testRes.status === 200 || testRes.status === 206)) {
+                await testRes.body?.cancel().catch(() => {});
+                resolvedUrl = deciphered;
+                resolvedMime = format.mime_type?.split(';')[0] || 'audio/mp4';
+                resolvedLength = format.content_length || 0;
+                break;
+              }
+              await testRes.body?.cancel().catch(() => {});
+            } catch {}
           }
         } catch (decipherErr) {
           lastError = decipherErr instanceof Error ? decipherErr : new Error(String(decipherErr));
@@ -243,7 +248,7 @@ export async function getDirectAudioStream(url: string): Promise<ResolvedAudioSt
   });
 
   const audioRes = await fetch(resolvedUrl, {
-    headers: YOUTUBE_STREAM_HEADERS,
+    headers: { ...YOUTUBE_STREAM_HEADERS, Range: 'bytes=0-' },
   });
 
   if (!audioRes.ok || !audioRes.body) {
