@@ -10,6 +10,13 @@ export interface YtVideoMetadata {
   videoId: string;
 }
 
+// In-memory stream URL cache (2 hours TTL)
+interface CachedStream {
+  url: string;
+  expiresAt: number;
+}
+const streamCache = new Map<string, CachedStream>();
+
 // Initialize Custom VM Evaluator for YouTube deciphering
 let isPlatformLoaded = false;
 function ensurePlatformEvaluator() {
@@ -106,7 +113,7 @@ export async function getYtVideoInfo(url: string): Promise<YtVideoMetadata> {
 }
 
 /**
- * Pure JavaScript YouTube audio stream resolver using multi-client InnerTube VM decipher engine
+ * Resolves direct audio stream URL with in-memory caching and 7-client fallback chain
  */
 export async function getDirectAudioStream(url: string): Promise<Response> {
   const videoId = extractVideoId(url);
@@ -114,11 +121,29 @@ export async function getDirectAudioStream(url: string): Promise<Response> {
     throw new Error('Invalid YouTube video URL or ID.');
   }
 
+  // 1. Check in-memory cache
+  const cached = streamCache.get(videoId);
+  if (cached && cached.expiresAt > Date.now()) {
+    try {
+      const cachedRes = await fetch(cached.url, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        },
+      });
+      if (cachedRes.ok && cachedRes.body) {
+        return cachedRes;
+      }
+    } catch {
+      streamCache.delete(videoId);
+    }
+  }
+
   const yt = await getInnertube();
   let directUrl: string | null = null;
   let lastError: Error | null = null;
 
-  // Multi-client priority chain for maximum stream resolution rate
+  // Multi-client priority chain
   const clientResolvers: Array<() => Promise<string | null>> = [
     // 1. YouTube Music Client
     async () => {
@@ -126,7 +151,7 @@ export async function getDirectAudioStream(url: string): Promise<Response> {
       const format = musicInfo.chooseFormat({ type: 'audio', quality: 'best' });
       return format ? await format.decipher(yt.session.player) : null;
     },
-    // 2. Mobile Web Client (High success rate on general videos)
+    // 2. Mobile Web Client
     async () => {
       const info = await yt.getInfo(videoId, { client: 'MWEB' });
       const format = info.chooseFormat({ type: 'audio', quality: 'best' });
@@ -156,6 +181,12 @@ export async function getDirectAudioStream(url: string): Promise<Response> {
       const format = info.chooseFormat({ type: 'audio', quality: 'best' });
       return format ? await format.decipher(yt.session.player) : null;
     },
+    // 7. TV Client
+    async () => {
+      const info = await yt.getInfo(videoId, { client: 'TV' });
+      const format = info.chooseFormat({ type: 'audio', quality: 'best' });
+      return format ? await format.decipher(yt.session.player) : null;
+    },
   ];
 
   for (const resolver of clientResolvers) {
@@ -175,6 +206,12 @@ export async function getDirectAudioStream(url: string): Promise<Response> {
       `YouTube audio format is restricted for this video (${lastError?.message || 'Region/DRM restriction'}). Try another YouTube track, select a Demo Track, or upload a local file.`
     );
   }
+
+  // Cache resolved URL for 2 hours
+  streamCache.set(videoId, {
+    url: directUrl,
+    expiresAt: Date.now() + 7200 * 1000,
+  });
 
   const audioRes = await fetch(directUrl, {
     headers: {
