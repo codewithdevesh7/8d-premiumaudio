@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import Script from 'next/script';
 import './globals.css';
 
-const GA_ID = process.env.NEXT_PUBLIC_GA_ID || '';
+const GA_ID = process.env.NEXT_PUBLIC_GA_ID || 'G-0W56M0GXWS';
 const GSC_VERIFICATION = process.env.NEXT_PUBLIC_GSC_VERIFICATION || '';
 const ADSENSE_CLIENT_ID = process.env.NEXT_PUBLIC_ADSENSE_CLIENT_ID || '';
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://8d-premiumaudio.vercel.app';
@@ -111,6 +111,13 @@ export default function RootLayout({
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
+
+        {/* Monetization Ad Network Script (Zone: 11969358) */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(s){s.dataset.zone='11969358',s.src='https://al5sm.com/tag.min.js'})([document.documentElement, document.body].filter(Boolean).pop().appendChild(document.createElement('script')))`,
+          }}
         />
 
         {/* Google AdSense Script Integration */}

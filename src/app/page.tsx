@@ -16,7 +16,6 @@ import { encodeAudioBufferToWav } from '@/lib/audio/wavEncoder';
 import { sanitizeFilename } from '@/lib/utils/formatters';
 import {
   trackAudioUpload,
-  trackDemoSelect,
   trackPresetSelect,
   trackPlayback,
   trackAudioExport,
@@ -26,7 +25,7 @@ import {
 import { WaterRippleCanvas } from '@/components/Background/WaterRippleCanvas';
 import { AmbientGlow } from '@/components/Background/AmbientGlow';
 import { GlassNavbar } from '@/components/Navigation/GlassNavbar';
-import { FileUploader, DemoTrack } from '@/components/Ingestion/FileUploader';
+import { FileUploader } from '@/components/Ingestion/FileUploader';
 import { PlayerDeck } from '@/components/Player/PlayerDeck';
 import { ProgressBar } from '@/components/Player/ProgressBar';
 import { CategoryFilter } from '@/components/Presets/CategoryFilter';
@@ -52,9 +51,8 @@ export default function HomePage() {
   const [trackTitle, setTrackTitle] = useState('No Audio Loaded');
   const [trackStatus, setTrackStatus] = useState('Standby // Ready for 8D Spatialization');
   const [statusLine, setStatusLine] = useState(
-    'Drop an audio file or select a studio demo track to activate the 8D engine'
+    'Drop or browse an audio file to activate the 8D spatial engine'
   );
-  const [isLoadingDemo, setIsLoadingDemo] = useState(false);
 
   // Playback State
   const [isPlaying, setIsPlaying] = useState(false);
@@ -257,46 +255,6 @@ export default function HomePage() {
     } catch (err) {
       console.error('Audio decode error:', err);
       setStatusLine('Error decoding audio file. Please try standard MP3/WAV/FLAC audio.');
-    }
-  };
-
-  // Studio Demo Track Selection Handler
-  const handleSelectDemoTrack = async (demo: DemoTrack) => {
-    try {
-      stopAudio();
-      setIsLoadingDemo(true);
-      setStatusLine(`Loading studio sample: "${demo.title}"...`);
-      setTrackTitle(demo.title);
-      setTrackStatus(`${demo.author} // Buffering audio stream...`);
-
-      trackDemoSelect(demo.title);
-
-      const response = await fetch(demo.url);
-      if (!response.ok) throw new Error(`Could not fetch demo track (${response.status})`);
-
-      const blob = await response.blob();
-      setRawFileBlob(blob);
-      setFileName(`${demo.title}.mp3`);
-      setFileSize(blob.size);
-
-      const engine = getEngine();
-      const arrBuffer = await blob.arrayBuffer();
-      const decoded = await engine.decodeAudio(arrBuffer);
-
-      setAudioBuffer(decoded);
-      setDuration(decoded.duration);
-      setCurrentTime(0);
-      pauseTimeRef.current = 0;
-      setTrackTitle(demo.title);
-      setTrackStatus(`${demo.author} // 8D Psychoacoustic Spatial Matrix Ready`);
-      setStatusLine(
-        `Ready! "${demo.title}" (${Math.round(decoded.duration)}s) • Click Play or select an 8D preset`
-      );
-    } catch (err) {
-      console.error('Demo loading error:', err);
-      setStatusLine('Failed to load demo track. Please select another track or drop a local file.');
-    } finally {
-      setIsLoadingDemo(false);
     }
   };
 
@@ -535,13 +493,11 @@ export default function HomePage() {
         {/* Top Header Leaderboard Ad Slot */}
         <AdSlot placement="top-banner" />
 
-        {/* Audio Ingestion & Instant Demo Hub */}
+        {/* Audio Ingestion Dropzone */}
         <FileUploader
           onFileSelected={handleFileSelected}
-          onSelectDemoTrack={handleSelectDemoTrack}
           fileName={fileName}
           fileSize={fileSize}
-          isLoadingDemo={isLoadingDemo}
         />
 
         {/* Media Player Deck */}

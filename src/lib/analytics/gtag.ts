@@ -1,6 +1,6 @@
 // Google Analytics 4 (GA4) Event Dispatcher & Configuration
 
-export const GA_TRACKING_ID = process.env.NEXT_PUBLIC_GA_ID || '';
+export const GA_TRACKING_ID = process.env.NEXT_PUBLIC_GA_ID || 'G-0W56M0GXWS';
 
 declare global {
   interface Window {
