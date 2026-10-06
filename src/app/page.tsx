@@ -33,7 +33,6 @@ import { PresetGrid } from '@/components/Presets/PresetGrid';
 import { CranialCanvas3D } from '@/components/Cranial/CranialCanvas3D';
 import { EssentialKnobs } from '@/components/Controls/EssentialKnobs';
 import { OperationalGuide } from '@/components/Guide/OperationalGuide';
-import { AdSlot } from '@/components/Ads/AdSlot';
 import { DownloadModal } from '@/components/Modals/DownloadModal';
 import { UpdatesModal } from '@/components/Modals/UpdatesModal';
 import { FeedbackModal } from '@/components/Modals/FeedbackModal';
@@ -490,9 +489,6 @@ export default function HomePage() {
           onOpenFeedback={() => setIsFeedbackModalOpen(true)}
         />
 
-        {/* Top Header Leaderboard Ad Slot */}
-        <AdSlot placement="top-banner" />
-
         {/* Audio Ingestion Dropzone */}
         <FileUploader
           onFileSelected={handleFileSelected}
@@ -548,9 +544,6 @@ export default function HomePage() {
           />
         </div>
 
-        {/* In-Content Native Ad Placement */}
-        <AdSlot placement="in-content" />
-
         {/* Interactive 3D Cranial Space */}
         <CranialCanvas3D
           position={position}
@@ -563,9 +556,6 @@ export default function HomePage() {
 
         {/* Operational User Guide */}
         <OperationalGuide />
-
-        {/* Bottom Banner Ad Placement */}
-        <AdSlot placement="footer-banner" />
 
         {/* Footer */}
         <Footer />

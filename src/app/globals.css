@@ -275,53 +275,6 @@ body {
   border-color: rgba(239, 68, 68, 0.3);
 }
 
-/* Ad Monetization Containers */
-.ad-slot-wrapper {
-  position: relative;
-  border-radius: 14px;
-  overflow: hidden;
-  padding: 8px 12px;
-  background: rgba(18, 5, 8, 0.6);
-  border: 1px dashed rgba(239, 68, 68, 0.2);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  gap: 4px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.ad-slot-wrapper:hover {
-  border-color: rgba(239, 68, 68, 0.4);
-  background: rgba(22, 5, 10, 0.75);
-}
-
-.ad-label-bar {
-  width: 100%;
-  display: flex;
-  justify-content: flex-end;
-}
-
-.ad-label-badge {
-  font-size: 0.58rem;
-  font-family: var(--font-mono), monospace;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  opacity: 0.7;
-}
-
-.ad-placeholder-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 8px 12px;
-  gap: 3px;
-  text-align: center;
-}
-
 .input-panel {
   padding: 18px;
   transition: all 0.3s ease;

@@ -2,7 +2,6 @@
 
 import React from 'react';
 import { ExportFormat } from '@/types/audio';
-import { AdSlot } from '@/components/Ads/AdSlot';
 
 interface DownloadModalProps {
   isOpen: boolean;
@@ -118,11 +117,6 @@ export function DownloadModal({
             Unmodified Track
           </span>
         </button>
-
-        {/* Ad Monetization Slot inside Download Modal */}
-        <div className="mt-2 pt-2 border-t border-red-500/10">
-          <AdSlot placement="modal-ad" />
-        </div>
       </div>
     </div>
   );
