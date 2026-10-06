@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import { PRESETS } from '@/constants/presets';
 import { Preset, PresetCategory } from '@/types/audio';
 
@@ -10,15 +10,16 @@ interface PresetGridProps {
   onSelectPreset: (preset: Preset) => void;
 }
 
-export function PresetGrid({
+export const PresetGrid = React.memo(function PresetGrid({
   activePreset,
   activeCategory,
   onSelectPreset,
 }: PresetGridProps) {
-  const filteredPresets =
-    activeCategory === 'ALL'
+  const filteredPresets = useMemo(() => {
+    return activeCategory === 'ALL'
       ? PRESETS
       : PRESETS.filter((p) => p.cat === activeCategory);
+  }, [activeCategory]);
 
   return (
     <div className="matrix-grid transition-all duration-300 ease-out" id="preset-container">
@@ -58,4 +59,4 @@ export function PresetGrid({
       })}
     </div>
   );
-}
+});

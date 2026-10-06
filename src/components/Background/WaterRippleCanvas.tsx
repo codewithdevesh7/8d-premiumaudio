@@ -50,7 +50,7 @@ export function WaterRippleCanvas() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    let ripples: WaterRipple[] = [];
+    const ripples: WaterRipple[] = [];
     let animationFrameId: number;
 
     const resize = () => {

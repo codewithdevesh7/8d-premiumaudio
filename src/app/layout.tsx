@@ -1,42 +1,65 @@
 import type { Metadata, Viewport } from 'next';
-import { Plus_Jakarta_Sans, JetBrains_Mono } from 'next/font/google';
+import Script from 'next/script';
 import './globals.css';
 
-const jakarta = Plus_Jakarta_Sans({
-  subsets: ['latin'],
-  weight: ['300', '400', '500', '600', '700', '800'],
-  variable: '--font-jakarta',
-  display: 'swap',
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ['latin'],
-  weight: ['400', '500', '700'],
-  variable: '--font-mono',
-  display: 'swap',
-});
+const GA_ID = process.env.NEXT_PUBLIC_GA_ID || '';
+const GSC_VERIFICATION = process.env.NEXT_PUBLIC_GSC_VERIFICATION || '';
+const ADSENSE_CLIENT_ID = process.env.NEXT_PUBLIC_ADSENSE_CLIENT_ID || '';
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://8d-premiumaudio.vercel.app';
 
 export const metadata: Metadata = {
-  title: '8D Premium Audio | 3D Psychoacoustic Spatial Audio Engine',
+  metadataBase: new URL(SITE_URL),
+  title: '8D Premium Audio | Studio 3D Psychoacoustic Spatial Audio Engine',
   description:
-    'Transform stereo audio into ultra-immersive 8D psychoacoustic spatial master with real-time HRTF panning, 40 presets, beat detection, and studio HD export.',
+    'Transform standard audio into ultra-immersive 8D psychoacoustic spatial masters with real-time HRTF panning, 40 acoustic presets, sub-bass beat detection, and studio 320kbps HD export.',
   keywords: [
     '8D Audio',
-    '3D Audio',
-    'Spatial Audio',
-    'HRTF',
-    'Psychoacoustic',
-    'Beat Reactive',
-    '8D Music Converter',
-    'Binaural Audio',
+    '8D Audio Converter',
+    '3D Spatial Audio',
+    'HRTF Audio Engine',
+    'Psychoacoustic Converter',
+    'Beat Reactive Audio',
+    'Binaural Sound',
+    'Audio Spatializer',
+    'Free 8D Music Maker',
+    '320kbps 8D MP3',
+    'Lossless 8D WAV',
   ],
-  authors: [{ name: 'codewithdevesh' }],
+  authors: [{ name: 'codewithdevesh', url: 'https://github.com/codewithdevesh7' }],
   creator: 'codewithdevesh',
+  publisher: 'codewithdevesh',
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      'max-video-preview': -1,
+      'max-image-preview': 'large',
+      'max-snippet': -1,
+    },
+  },
+  verification: {
+    google: GSC_VERIFICATION || '8d-premium-audio-gsc-verification',
+  },
   openGraph: {
-    title: '8D Premium Audio - Studio Grade Spatial Engine',
+    title: '8D Premium Audio - Studio Grade 3D Spatial Engine',
     description:
-      'Transform any audio into high definition 8D spatial audio with 40 psychoacoustic and beat-reactive presets.',
+      'Experience studio-grade 8D audio processing with 40 psychoacoustic and beat-reactive presets, real-time 3D cranial canvas, and lossless export.',
+    url: SITE_URL,
+    siteName: '8D Premium Audio',
+    locale: 'en_US',
     type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: '8D Premium Audio Engine',
+    description:
+      'Transform stereo music into 360° 8D psychoacoustic spatial masterworks directly in your browser.',
+    creator: '@codewithdevesh',
+  },
+  alternates: {
+    canonical: '/',
   },
 };
 
@@ -48,13 +71,79 @@ export const viewport: Viewport = {
   userScalable: false,
 };
 
+// JSON-LD Structured Data Schema for Search Engines
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'WebApplication',
+  name: '8D Premium Audio Spatial Engine',
+  url: SITE_URL,
+  applicationCategory: 'MultimediaApplication',
+  operatingSystem: 'All',
+  offers: {
+    '@type': 'Offer',
+    price: '0',
+    priceCurrency: 'USD',
+  },
+  description:
+    'Browser-based 8D psychoacoustic spatial audio conversion engine with HRTF binaural processing, 40 presets, and studio HD export.',
+  featureList: [
+    'Real-time HRTF 3D spatial panner',
+    '40 psychoacoustic and beat-reactive presets',
+    'Interactive 3D cranial coordinate canvas',
+    'Digital headroom limiter for zero clipping',
+    '320kbps MP3 and Lossless WAV export',
+  ],
+  author: {
+    '@type': 'Person',
+    name: 'codewithdevesh',
+  },
+};
+
 export default function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={`${jakarta.variable} ${jetbrainsMono.variable}`}>
+    <html lang="en">
+      <head>
+        {/* Structured Data for Google Rich Snippets */}
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
+
+        {/* Google AdSense Script Integration */}
+        {ADSENSE_CLIENT_ID && (
+          <Script
+            async
+            src={`https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${ADSENSE_CLIENT_ID}`}
+            crossOrigin="anonymous"
+            strategy="afterInteractive"
+          />
+        )}
+
+        {/* Google Analytics 4 (GA4) */}
+        {GA_ID && (
+          <>
+            <Script
+              async
+              src={`https://www.googletagmanager.com/gtag/js?id=${GA_ID}`}
+              strategy="afterInteractive"
+            />
+            <Script id="google-analytics" strategy="afterInteractive">
+              {`
+                window.dataLayer = window.dataLayer || [];
+                function gtag(){dataLayer.push(arguments);}
+                gtag('js', new Date());
+                gtag('config', '${GA_ID}', {
+                  page_path: window.location.pathname,
+                });
+              `}
+            </Script>
+          </>
+        )}
+      </head>
       <body>{children}</body>
     </html>
   );

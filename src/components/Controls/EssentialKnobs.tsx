@@ -8,7 +8,7 @@ interface EssentialKnobsProps {
   onChangeParam: (key: keyof AudioEngineParams, value: number) => void;
 }
 
-export function EssentialKnobs({
+export const EssentialKnobs = React.memo(function EssentialKnobs({
   params,
   onChangeParam,
 }: EssentialKnobsProps) {
@@ -163,4 +163,4 @@ export function EssentialKnobs({
       </div>
     </div>
   );
-}
+});

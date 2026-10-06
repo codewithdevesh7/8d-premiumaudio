@@ -219,9 +219,9 @@ export const PRESETS: Preset[] = [
     reverb: 0.16,
     muffle: 0.70,
     radius: 1.8,
-    calc: (t, _r) => ({
-      x: Math.sin(t) * 1.8,
-      z: Math.cos(t) * 1.8,
+    calc: (t, r) => ({
+      x: Math.sin(t) * r,
+      z: Math.cos(t) * r,
       y: -0.2,
     }),
   },
@@ -450,9 +450,9 @@ export const PRESETS: Preset[] = [
     reverb: 0.20,
     muffle: 0.80,
     radius: 1.4,
-    calc: (t, _r) => ({
-      x: Math.sin(t) * 1.4,
-      z: Math.cos(t) * 1.4,
+    calc: (t, r) => ({
+      x: Math.sin(t) * r,
+      z: Math.cos(t) * r,
       y: 0,
     }),
   },
@@ -542,8 +542,8 @@ export const PRESETS: Preset[] = [
     reverb: 0.45,
     muffle: 0.50,
     radius: 2.0,
-    calc: (t, _r) => ({
-      x: Math.sin(t * 0.5) * 1.2,
+    calc: (t, r) => ({
+      x: Math.sin(t * 0.5) * (r * 0.6),
       z: 0.8,
       y: Math.sin(t) * 2.6,
     }),
@@ -559,8 +559,8 @@ export const PRESETS: Preset[] = [
     reverb: 0.05,
     muffle: 0.40,
     radius: 1.1,
-    calc: (t, _r) => ({
-      x: Math.sin(t) * 1.1,
+    calc: (t, r) => ({
+      x: Math.sin(t) * r,
       z: Math.cos(t) * 0.3,
       y: 0,
     }),
@@ -574,9 +574,9 @@ export const PRESETS: Preset[] = [
     reverb: 0.08,
     muffle: 0.50,
     radius: 1.2,
-    calc: (t, _r) => ({
-      x: Math.sin(t) * 1.2,
-      z: Math.cos(t) * 1.2,
+    calc: (t, r) => ({
+      x: Math.sin(t) * r,
+      z: Math.cos(t) * r,
       y: 0.4,
     }),
   },

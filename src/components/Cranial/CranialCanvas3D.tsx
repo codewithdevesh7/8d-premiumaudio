@@ -21,10 +21,12 @@ export function CranialCanvas3D({
   const lastMousePosRef = useRef({ x: 0, y: 0 });
 
   const positionRef = useRef(position);
-  positionRef.current = position;
-
   const beatIntensityRef = useRef(beatIntensity);
-  beatIntensityRef.current = beatIntensity;
+
+  useEffect(() => {
+    positionRef.current = position;
+    beatIntensityRef.current = beatIntensity;
+  }, [position, beatIntensity]);
 
   const isPulsing = beatIntensity > 0.25;
 
