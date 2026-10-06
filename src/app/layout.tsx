@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import Script from 'next/script';
 import './globals.css';
 
-const GA_ID = process.env.NEXT_PUBLIC_GA_ID || 'G-0W56M0GXWS';
+const GA_ID = process.env.NEXT_PUBLIC_GA_ID || 'G-6EQSVH46BW';
 const GSC_VERIFICATION = process.env.NEXT_PUBLIC_GSC_VERIFICATION || '';
 const ADSENSE_CLIENT_ID = process.env.NEXT_PUBLIC_ADSENSE_CLIENT_ID || '';
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://8d-premiumaudio.vercel.app';
